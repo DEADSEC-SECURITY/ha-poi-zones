@@ -98,6 +98,27 @@ class POIZonesCoordinator(DataUpdateCoordinator):
             _LOGGER.debug("Cache read error for %s: %s", prefix, err)
             return None
 
+    async def async_load_cached_data(self) -> dict[str, Any] | None:
+        """Load cached POI data from disk for startup (no network)."""
+        cached_geo = await self.hass.async_add_executor_job(
+            self._read_cache, "geocode", 30 * 24 * 60 * 60
+        )
+        if cached_geo is None:
+            return None
+        elements = await self.hass.async_add_executor_job(self._read_cache, "overpass")
+        if elements is None:
+            # shortcut: expired cache is ignored at startup; a background refresh will refetch
+            return None
+        self._city_coords = (cached_geo["lat"], cached_geo["lon"])
+        return {
+            "city": self.city,
+            "city_lat": self._city_coords[0],
+            "city_lon": self._city_coords[1],
+            "poi_type": self.poi_type,
+            "poi_type_name": POI_TYPES[self.poi_type]["name"],
+            "pois": self._process_elements(elements),
+        }
+
     def _write_cache(self, prefix: str, payload: Any) -> None:
         """Persist payload to a cache file."""
         try:
